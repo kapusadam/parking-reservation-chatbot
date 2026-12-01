@@ -24,7 +24,9 @@ services:
       retries: 20
 
   mcp-server:
-    build: .
+    # Reuses the image built by the "api" service (one build for both).
+    image: parking-bot:local
+    pull_policy: never
     command: ["parking-bot", "serve-mcp"]
     env_file: .env
     environment:
@@ -43,6 +45,7 @@ services:
 
   api:
     build: .
+    image: parking-bot:local
     command: ["parking-bot", "serve-api"]
     env_file: .env
     environment:
@@ -56,6 +59,12 @@ services:
       - "8000:8000"
     volumes:
       - app_state:/app/var
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 20s
     depends_on:
       weaviate:
         condition: service_healthy

@@ -1,0 +1,125 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Lint, tests, RAG evaluation & load test
+    runs-on: ubuntu-latest
+    services:
+      weaviate:
+        image: cr.weaviate.io/semitechnologies/weaviate:1.32.2
+        ports: ["8080:8080", "50051:50051"]
+        env:
+          AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+          PERSISTENCE_DATA_PATH: /var/lib/weaviate
+          DEFAULT_VECTORIZER_MODULE: none
+          CLUSTER_HOSTNAME: node1
+        options: >-
+          --health-cmd "wget -q --spider http://localhost:8080/v1/.well-known/ready"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Install
+        run: |
+          uv venv
+          uv pip install -e ".[dev,nlp]"
+          uv run python -m spacy download en_core_web_sm
+      - name: Lint
+        run: |
+          uv run ruff check src tests
+          uv run ruff format --check src tests
+      - name: Tests (incl. Weaviate integration)
+        run: uv run pytest -v --junitxml=reports/junit.xml
+      - name: RAG evaluation against Weaviate
+        env:
+          LLM_PROVIDER: none
+          EMBEDDINGS_PROVIDER: hash
+          VECTOR_STORE: weaviate
+          VAR_DIR: ${{ runner.temp }}/var
+        run: |
+          uv run parking-bot ingest
+          uv run parking-bot evaluate --output reports
+          cat reports/evaluation_report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Load test (chatbot, admin approval, MCP recording)
+        env:
+          LLM_PROVIDER: none
+          EMBEDDINGS_PROVIDER: hash
+          VECTOR_STORE: memory
+          VAR_DIR: ${{ runner.temp }}/var-load
+        run: |
+          uv run parking-bot load-test --sessions 10 --reservations 10 --mcp-calls 50 --output reports
+          cat reports/load_test_report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports
+          path: reports/
+
+  docker:
+    name: Docker build, end-to-end smoke test & publish
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create .env with throw-away secrets
+        run: |
+          cp .env.example .env
+          sed -i "s|^ADMIN_API_KEY=.*|ADMIN_API_KEY=$(openssl rand -hex 24)|" .env
+          sed -i "s|^MCP_AUTH_TOKEN=.*|MCP_AUTH_TOKEN=$(openssl rand -hex 32)|" .env
+          sed -i "s|^AZURE_OPENAI_ENDPOINT=.*|AZURE_OPENAI_ENDPOINT=|" .env
+      - name: Build and start the stack (Weaviate + MCP server + API)
+        run: docker compose up -d --build --wait --wait-timeout 300
+      - name: End-to-end smoke test
+        run: |
+          set -euo pipefail
+          KEY=$(grep '^ADMIN_API_KEY=' .env | cut -d= -f2)
+          for i in $(seq 1 60); do curl -sf http://localhost:8000/health && break; sleep 3; done
+          echo
+          # the MCP server must reject unauthenticated calls
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8765/mcp -d '{}')" = 401
+          chat() { curl -sf http://localhost:8000/chat -H 'Content-Type: application/json' -d "$1"; }
+          DAY=$(date -d '+5 days' +%F)
+          SID=$(chat '{"message":"I want to book a parking space"}' | jq -r .session_id)
+          for MSG in "Anna Nowak" "KR 777XY" "$DAY 08:00 to $DAY 17:00" "yes"; do
+            RESP=$(chat "$(jq -n --arg m "$MSG" --arg s "$SID" '{message:$m, session_id:$s}')")
+          done
+          test "$(echo "$RESP" | jq -r .stage)" = awaiting_admin
+          RID=$(echo "$RESP" | jq -r .request_id)
+          curl -sf -X POST "http://localhost:8000/admin/requests/$RID/decision" -H "X-API-Key: $KEY" \
+            -H 'Content-Type: application/json' -d '{"decision":"approve","admin":"ci"}' | jq .
+          docker compose exec -T mcp-server cat /app/var/confirmed_reservations.txt | tee ledger.txt
+          grep -q "Anna Nowak | KR 777XY | $DAY 08:00 - $DAY 17:00" ledger.txt
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --tail 200
+      - name: Publish image to GitHub Container Registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          IMAGE=$(echo "ghcr.io/${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          for TAG in latest "sha-${GITHUB_SHA::7}"; do
+            docker tag parking-bot:local "$IMAGE:$TAG"
+            docker push "$IMAGE:$TAG"
+          done
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
