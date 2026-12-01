@@ -206,7 +206,10 @@ class AdminAgent:
     @staticmethod
     def user_message(details: ReservationDetails, request_id: str, decision: AdminDecision, record: dict | None) -> str:
         if not decision.approved:
-            reason = f" Reason: {decision.reason}" if decision.reason else ""
+            reason = decision.reason.strip()
+            if reason and reason[-1] not in ".!?":
+                reason += "."
+            reason = f" Reason: {reason}" if reason else ""
             return (
                 f"Unfortunately, your reservation request {request_id} was declined by the administrator.{reason} "
                 "You are welcome to try a different period or space type."

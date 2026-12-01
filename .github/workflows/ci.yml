@@ -116,10 +116,12 @@ jobs:
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           IMAGE=$(echo "ghcr.io/${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
-          for TAG in latest "sha-${GITHUB_SHA::7}"; do
-            docker tag parking-bot:local "$IMAGE:$TAG"
-            docker push "$IMAGE:$TAG"
-          done
+          # the source label links the package to this repository (required for GITHUB_TOKEN pushes)
+          echo "FROM parking-bot:local" | docker build -q \
+            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            -t "$IMAGE:latest" -t "$IMAGE:sha-${GITHUB_SHA::7}" -
+          docker push --all-tags "$IMAGE"
       - name: Stop the stack
         if: always()
         run: docker compose down -v

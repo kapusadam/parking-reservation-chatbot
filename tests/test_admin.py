@@ -71,5 +71,8 @@ def test_user_messages_for_each_outcome():
     approved = AdminDecision(approved=True)
     assert "approved and confirmed" in AdminAgent.user_message(details, "RSV-1", approved, {"status": "recorded"})
     assert "declined" in AdminAgent.user_message(details, "RSV-1", AdminDecision(approved=False, reason="full"), None)
+    assert "Reason: full. You are welcome" in AdminAgent.user_message(
+        details, "RSV-1", AdminDecision(approved=False, reason="full"), None
+    )
     assert "booked in the meantime" in AdminAgent.user_message(details, "RSV-1", approved, {"status": "no_space"})
     assert "staff has been notified" in AdminAgent.user_message(details, "RSV-1", approved, {"status": "failed"})
