@@ -55,6 +55,7 @@ def test_hash_embeddings_rank_related_text_higher():
     emb = HashEmbeddings()
     query = emb.embed_query("What is the maximum vehicle height?")
     related, unrelated = emb.embed_documents(["Maximum vehicle height is 2.10 m.", "We accept Apple Pay."])
+
     def dot(a: list[float], b: list[float]) -> float:
         return sum(x * y for x, y in zip(a, b, strict=True))
 
