@@ -1,5 +1,10 @@
 # ParkBot – Parking Reservation Chatbot (RAG + Human-in-the-Loop + MCP + LangGraph)
 
+[![CI/CD](https://github.com/kapusadam/parking-reservation-chatbot/actions/workflows/ci.yml/badge.svg)](https://github.com/kapusadam/parking-reservation-chatbot/actions/workflows/ci.yml)
+
+📊 **Presentation:** [docs/ParkBot_presentation.pptx](docs/ParkBot_presentation.pptx) (how the solution works, with screenshots
+in [docs/screenshots](docs/screenshots))
+
 An intelligent chatbot for the fictional **CityPark Central** car park. It answers questions about the car park
 (general information, opening hours, prices, availability, location, rules), collects reservation details
 interactively, escalates every reservation to a **human administrator** for approval and, once approved, records it
@@ -126,6 +131,8 @@ Open <http://localhost:8000> – customer chat on the left, administrator consol
 ```powershell
 docker compose exec mcp-server cat /app/var/confirmed_reservations.txt
 ```
+
+A prebuilt image is also published by CI: `docker pull ghcr.io/kapusadam/parking-reservation-chatbot:latest`.
 
 ### Option B – local Python
 
@@ -264,30 +271,51 @@ Integrity: 15 approved → 15 recorded, 5 rejected → not recorded, 20/20 custo
 ### Automated tests
 
 ```powershell
-.venv\Scripts\python -m pytest          # 78 tests, about 1 minute, fully offline
+.venv\Scripts\python -m pytest          # 89 tests, about 15 seconds, fully offline
 ```
+
+Every module is covered by at least two tests:
 
 | Module | Test file |
 |---|---|
-| SQL dynamic data | `test_dynamic_db.py` |
-| Guardrails (PII, injection, NER) | `test_guardrails.py` |
-| Knowledge base / retrieval | `test_knowledge.py`, `test_weaviate_integration.py` (skipped if Weaviate is down) |
-| Reservation parsing / validation | `test_reservation.py` |
-| RAG chatbot agent | `test_chatbot.py` |
-| Admin agent (Stage 2) | `test_admin.py` |
-| MCP server + client (Stage 3) – real HTTP server, auth, rate limit, concurrency | `test_mcp_server.py` |
-| LangGraph orchestration (Stage 4) – approve, reject, retry, restart persistence | `test_orchestration.py` |
-| REST API | `test_api.py` |
-| Evaluation / load-test harness | `test_evaluation.py` |
+| `config.py`, `llm.py` | `test_config_llm.py` |
+| `cli.py` – incl. console chat with inline admin approval | `test_cli.py` |
+| `dynamic_db.py` – SQL dynamic data | `test_dynamic_db.py` |
+| `guardrails.py` – PII, injection, NER | `test_guardrails.py` |
+| `knowledge.py` – ingestion / retrieval | `test_knowledge.py`, `test_weaviate_integration.py` (skipped if Weaviate is down) |
+| `reservation.py` – parsing / validation | `test_reservation.py` |
+| `chatbot.py` – RAG chatbot agent | `test_chatbot.py` |
+| `admin/` – admin agent and request store (Stage 2) | `test_admin.py` |
+| `mcp_server/` – server, storage, client (Stage 3) – real HTTP server, auth, rate limit, concurrency | `test_mcp_server.py` |
+| `graph.py`, `service.py` – LangGraph orchestration (Stage 4): approve, reject, retry, restart persistence | `test_orchestration.py` |
+| `api.py` – REST API | `test_api.py` |
+| `evaluation/` – evaluation and load-test harness | `test_evaluation.py` |
+
+## CI/CD (GitHub Actions)
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request:
+
+1. **Lint, tests, RAG evaluation & load test** – `ruff check`, `ruff format --check`, `pytest` with a Weaviate
+   service container (so the Weaviate integration test runs too), `parking-bot evaluate` against Weaviate and
+   `parking-bot load-test`. The reports are added to the job summary and uploaded as the `test-reports` artifact.
+2. **Docker build, end-to-end smoke test & publish** – builds the image, starts the full `docker compose` stack
+   with throw-away secrets and runs an end-to-end scenario over HTTP: the reservation chat, admin approval through
+   the REST API, and a check that the ledger line was written in the MCP server container. It also checks that the
+   MCP server answers `401` without a token. On `main` the image is then published to the GitHub Container
+   Registry as `ghcr.io/kapusadam/parking-reservation-chatbot:latest` (plus a `sha-<commit>` tag).
 
 ---
 
 ## Project structure
 
 ```
+├── .github/workflows/ci.yml    # CI/CD pipeline
 ├── data/
 │   ├── static/                 # knowledge base (markdown); internal_operations.md is internal-only
 │   └── eval/eval_dataset.json  # evaluation questions, attacks, leakage probes, secrets
+├── docs/
+│   ├── ParkBot_presentation.pptx
+│   └── screenshots/
 ├── src/parking_bot/
 │   ├── config.py               # settings (.env)
 │   ├── llm.py                  # Azure/OpenAI chat + embeddings factories, offline embeddings
