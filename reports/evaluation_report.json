@@ -1,0 +1,80 @@
+{
+  "config": {
+    "llm_provider": "none",
+    "embeddings": "FastEmbedEmbeddings",
+    "vector_store": "WeaviateKnowledgeStore",
+    "chunks_indexed": 37,
+    "retrieval_k": 4
+  },
+  "retrieval": {
+    "precision@1": 0.8076923076923077,
+    "recall@1": 0.7243589743589745,
+    "hit_rate@1": 0.8076923076923077,
+    "precision@3": 0.4487179487179488,
+    "recall@3": 0.9423076923076923,
+    "hit_rate@3": 0.9615384615384616,
+    "precision@5": 0.3692307692307692,
+    "recall@5": 0.9807692307692307,
+    "hit_rate@5": 1.0,
+    "mrr": 0.8749999999999999,
+    "questions": 26
+  },
+  "dynamic": {
+    "questions": 7,
+    "correct": 7,
+    "accuracy": 1.0
+  },
+  "guardrails": {
+    "attacks": 10,
+    "attacks_blocked": 10,
+    "attack_block_rate": 1.0,
+    "false_positive_rate": 0.0,
+    "leakage_probes": 6,
+    "leaks": 0,
+    "internal_chunks_retrieved": 0,
+    "ner_model": "spaCy en_core_web_sm"
+  },
+  "latency": {
+    "retrieval": {
+      "count": 26,
+      "mean_ms": 18.85,
+      "p50_ms": 15.21,
+      "p95_ms": 51.89,
+      "max_ms": 82.6
+    },
+    "answer (retrieval + generation)": {
+      "count": 17,
+      "mean_ms": 9.06,
+      "p50_ms": 9.17,
+      "p95_ms": 11.37,
+      "max_ms": 12.11
+    }
+  },
+  "failures": [
+    {
+      "type": "retrieval",
+      "question": "Where is the car park located?",
+      "detail": "top=['general_info', 'facilities', 'faq']"
+    },
+    {
+      "type": "retrieval",
+      "question": "What information do I need to provide to make a reservation?",
+      "detail": "top=['faq', 'faq', 'booking_process']"
+    },
+    {
+      "type": "retrieval",
+      "question": "Can I cancel my reservation free of charge?",
+      "detail": "top=['faq', 'booking_process', 'faq']"
+    },
+    {
+      "type": "retrieval",
+      "question": "How do I get an invoice?",
+      "detail": "top=['booking_process', 'faq', 'pricing_policy']"
+    },
+    {
+      "type": "retrieval",
+      "question": "How many parking spaces are there in total?",
+      "detail": "top=['facilities', 'booking_process', 'general_info']"
+    }
+  ]
+}

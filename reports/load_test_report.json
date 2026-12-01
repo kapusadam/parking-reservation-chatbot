@@ -1,0 +1,83 @@
+{
+  "parameters": {
+    "sessions": 20,
+    "turns": 5,
+    "reservations": 20,
+    "mcp_calls": 100,
+    "workers": 8,
+    "llm_provider": "none",
+    "recorder": "McpRecorder"
+  },
+  "components": [
+    {
+      "name": "chatbot dialogue (per message)",
+      "operations": 100,
+      "errors": 0,
+      "duration_s": 3.096,
+      "latency": {
+        "count": 100,
+        "mean_ms": 224.63,
+        "p50_ms": 235.83,
+        "p95_ms": 340.25,
+        "max_ms": 357.73
+      },
+      "throughput_per_s": 32.3
+    },
+    {
+      "name": "reservation dialogue + escalation (5 turns)",
+      "operations": 20,
+      "errors": 0,
+      "duration_s": 2.815,
+      "latency": {
+        "count": 20,
+        "mean_ms": 1006.24,
+        "p50_ms": 1066.19,
+        "p95_ms": 1178.58,
+        "max_ms": 1193.41
+      },
+      "throughput_per_s": 7.1
+    },
+    {
+      "name": "admin decision + resume + record",
+      "operations": 20,
+      "errors": 0,
+      "duration_s": 0.731,
+      "latency": {
+        "count": 20,
+        "mean_ms": 267.48,
+        "p50_ms": 212.69,
+        "p95_ms": 482.4,
+        "max_ms": 485.2
+      },
+      "throughput_per_s": 27.37
+    },
+    {
+      "name": "MCP record_reservation",
+      "operations": 110,
+      "errors": 0,
+      "duration_s": 2.055,
+      "latency": {
+        "count": 110,
+        "mean_ms": 146.99,
+        "p50_ms": 131.92,
+        "p95_ms": 335.1,
+        "max_ms": 382.45
+      },
+      "throughput_per_s": 53.53
+    }
+  ],
+  "integrity": {
+    "admin_flow": {
+      "approved": 15,
+      "rejected": 5,
+      "recorded_ok": 15,
+      "users_notified": 20
+    },
+    "mcp": {
+      "unique_entries": 100,
+      "duplicate_submissions": 10,
+      "recorded": 100,
+      "detected_duplicates": 10
+    }
+  }
+}

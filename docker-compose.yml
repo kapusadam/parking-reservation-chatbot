@@ -1,0 +1,68 @@
+# Full stack: Weaviate vector DB + MCP reservation server + chatbot API / web UI.
+#   cp .env.example .env   (set ADMIN_API_KEY, MCP_AUTH_TOKEN and optionally Azure OpenAI)
+#   docker compose up --build
+#   open http://localhost:8000
+services:
+  weaviate:
+    image: cr.weaviate.io/semitechnologies/weaviate:1.32.2
+    command: ["--host", "0.0.0.0", "--port", "8080", "--scheme", "http"]
+    environment:
+      QUERY_DEFAULTS_LIMIT: "25"
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+      PERSISTENCE_DATA_PATH: /var/lib/weaviate
+      DEFAULT_VECTORIZER_MODULE: none
+      CLUSTER_HOSTNAME: node1
+    ports:
+      - "8080:8080"
+      - "50051:50051"
+    volumes:
+      - weaviate_data:/var/lib/weaviate
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/v1/.well-known/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mcp-server:
+    build: .
+    command: ["parking-bot", "serve-mcp"]
+    env_file: .env
+    environment:
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8765"
+      MCP_ALLOWED_HOSTS: '["mcp-server:8765", "localhost:8765", "127.0.0.1:8765"]'
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - ledger:/app/var
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8765/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: .
+    command: ["parking-bot", "serve-api"]
+    env_file: .env
+    environment:
+      API_HOST: 0.0.0.0
+      API_PORT: "8000"
+      VECTOR_STORE: weaviate
+      WEAVIATE_HOST: weaviate
+      RECORDER: mcp-http
+      MCP_SERVER_URL: http://mcp-server:8765/mcp
+    ports:
+      - "8000:8000"
+    volumes:
+      - app_state:/app/var
+    depends_on:
+      weaviate:
+        condition: service_healthy
+      mcp-server:
+        condition: service_healthy
+
+volumes:
+  weaviate_data:
+  ledger:
+  app_state:

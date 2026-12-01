@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CityPark ParkBot</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --brand: #0b5cad; --bg: #f3f5f8; --ok: #1b873f; --bad: #c62828; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Segoe UI, Roboto, Arial, sans-serif; background: var(--bg); color: #1d2733; }
+  header { background: var(--brand); color: #fff; padding: 12px 20px; font-size: 20px; font-weight: 600; }
+  main { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; padding: 16px; height: calc(100vh - 52px); }
+  section { background: #fff; border-radius: 10px; box-shadow: 0 1px 4px #0002; display: flex; flex-direction: column; min-height: 0; }
+  h2 { margin: 0; padding: 12px 16px; font-size: 16px; border-bottom: 1px solid #e3e7ec; display: flex; justify-content: space-between; }
+  #log { flex: 1; overflow-y: auto; padding: 16px; }
+  .msg { max-width: 80%; margin: 6px 0; padding: 9px 13px; border-radius: 12px; white-space: pre-wrap; line-height: 1.35; }
+  .user { margin-left: auto; background: var(--brand); color: #fff; border-bottom-right-radius: 3px; }
+  .bot { background: #eef2f7; border-bottom-left-radius: 3px; }
+  .meta { font-size: 11px; color: #6b7785; margin: -2px 0 6px; }
+  form { display: flex; gap: 8px; padding: 12px; border-top: 1px solid #e3e7ec; }
+  input { flex: 1; padding: 9px; border: 1px solid #c8d0da; border-radius: 6px; font: inherit; }
+  button { padding: 8px 14px; border: 0; border-radius: 6px; background: var(--brand); color: #fff; cursor: pointer; font: inherit; }
+  button.ok { background: var(--ok); } button.bad { background: var(--bad); }
+  #requests { flex: 1; overflow-y: auto; padding: 12px; }
+  .req { border: 1px solid #e3e7ec; border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+  .req pre { white-space: pre-wrap; font-family: inherit; margin: 6px 0; font-size: 13px; }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: #e3e7ec; }
+  .row { display: flex; gap: 6px; }
+  #stage { font-weight: normal; font-size: 13px; color: #6b7785; }
+</style>
+</head>
+<body>
+<header>CityPark Central &middot; ParkBot</header>
+<main>
+  <section>
+    <h2>Customer chat <span id="stage">stage: info</span></h2>
+    <div id="log"></div>
+    <form id="chat-form">
+      <input id="msg" autocomplete="off" maxlength="2000"
+             placeholder="Ask about prices, hours, location... or say 'I want to book a space'">
+      <button>Send</button>
+    </form>
+  </section>
+  <section>
+    <h2>Administrator console <button id="refresh" type="button">Refresh</button></h2>
+    <div class="row" style="padding:12px"><input id="key" type="password" placeholder="Admin API key (X-API-Key)"></div>
+    <div id="requests"><p class="meta">Enter the admin key and press Refresh to see the requests.</p></div>
+  </section>
+</main>
+<script>
+let sessionId = null, shown = 0, poller = null;
+const log = document.getElementById('log');
+
+function add(role, text, meta) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + role;
+  div.textContent = text;
+  log.appendChild(div);
+  if (meta) {
+    const m = document.createElement('div');
+    m.className = 'meta';
+    m.textContent = meta;
+    log.appendChild(m);
+  }
+  log.scrollTop = log.scrollHeight;
+}
+
+function setStage(stage) {
+  document.getElementById('stage').textContent = 'stage: ' + stage;
+  if (stage === 'awaiting_admin' && !poller) poller = setInterval(poll, 3000);
+  if (stage !== 'awaiting_admin' && poller) { clearInterval(poller); poller = null; }
+}
+
+async function poll() {
+  const data = await (await fetch(`/chat/${sessionId}/messages`)).json();
+  data.messages.slice(shown).filter(m => m.role === 'assistant').forEach(m => add('bot', m.content));
+  shown = data.messages.length;
+  setStage(data.stage);
+}
+
+document.getElementById('chat-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const input = document.getElementById('msg');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  add('user', text);
+  const r = await fetch('/chat', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({message: text, session_id: sessionId}),
+  });
+  if (!r.ok) { add('bot', 'Error: ' + (await r.text())); return; }
+  const data = await r.json();
+  sessionId = data.session_id;
+  data.replies.forEach((t, i) => {
+    const last = i === data.replies.length - 1;
+    add('bot', t, last && data.sources.length ? 'sources: ' + data.sources.join(', ') : '');
+  });
+  const state = await (await fetch(`/chat/${sessionId}/messages`)).json();
+  shown = state.messages.length;
+  setStage(data.stage);
+};
+
+async function refresh() {
+  const key = document.getElementById('key').value;
+  const box = document.getElementById('requests');
+  const r = await fetch('/admin/requests', {headers: {'X-API-Key': key}});
+  box.innerHTML = '';
+  if (!r.ok) {
+    const p = document.createElement('p');
+    p.textContent = 'Error ' + r.status + ': ' + (await r.text());
+    box.appendChild(p);
+    return;
+  }
+  const items = await r.json();
+  if (!items.length) box.innerHTML = '<p class="meta">No requests yet.</p>';
+  for (const req of items) {
+    const div = document.createElement('div');
+    div.className = 'req';
+    const title = document.createElement('div');
+    const id = document.createElement('b');
+    id.textContent = req.request_id + ' ';
+    const badge = document.createElement('span');
+    badge.className = 'badge';
+    badge.textContent = req.status + (req.status === 'approved' ? ' / ' + req.record_status : '');
+    title.append(id, badge);
+    const pre = document.createElement('pre');
+    pre.textContent = req.message;
+    div.append(title, pre);
+    if (req.status === 'pending') {
+      const row = document.createElement('div');
+      row.className = 'row';
+      const comment = document.createElement('input');
+      comment.placeholder = 'Reply / reason (optional)';
+      const ok = document.createElement('button');
+      ok.className = 'ok'; ok.textContent = 'Approve';
+      const bad = document.createElement('button');
+      bad.className = 'bad'; bad.textContent = 'Reject';
+      const send = async (decision) => {
+        const res = await fetch(`/admin/requests/${req.request_id}/decision`, {
+          method: 'POST', headers: {'Content-Type': 'application/json', 'X-API-Key': key},
+          body: JSON.stringify({decision, comment: comment.value || null, admin: 'web-console'}),
+        });
+        if (!res.ok) alert(await res.text());
+        refresh();
+        if (sessionId) poll();
+      };
+      ok.onclick = () => send('approve');
+      bad.onclick = () => send('reject');
+      row.append(comment, ok, bad);
+      div.appendChild(row);
+    }
+    box.appendChild(div);
+  }
+}
+
+document.getElementById('refresh').onclick = refresh;
+add('bot', "Hi! I'm ParkBot. Ask me about CityPark Central or reserve a parking space.");
+</script>
+</body>
+</html>
